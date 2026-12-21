@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Moved the s6 user bundle to `/etc/s6-overlay/user-bundles.d` (fixes the s6-overlay deprecation warning at start).
+
 ## 0.2.0
 
 - First public release.

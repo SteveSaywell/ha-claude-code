@@ -1,5 +1,5 @@
 name: Claude Code
-version: "0.2.0"
+version: "0.2.1"
 slug: claude_code
 description: Run Claude Code on your Home Assistant host and drive it from the Claude app (Remote Control)
 url: https://github.com/SteveSaywell/ha-claude-code
