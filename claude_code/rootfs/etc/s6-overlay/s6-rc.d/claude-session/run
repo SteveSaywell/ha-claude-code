@@ -1,0 +1,9 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Keeps a detached tmux session "claude" alive; it runs the remote-control loop.
+while true; do
+    if ! tmux has-session -t claude 2>/dev/null; then
+        tmux -u new-session -d -s claude -x 200 -y 50 -c "$CLAUDE_WORKDIR" /usr/local/bin/claude-loop
+    fi
+    sleep 10
+done

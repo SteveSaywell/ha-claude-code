@@ -1,0 +1,43 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: frenck/action-addon-linter@v2
+        with:
+          path: ./claude_code
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run shellcheck
+        run: |
+          shellcheck -x \
+            claude_code/rootfs/usr/local/bin/claude-loop \
+            claude_code/rootfs/etc/s6-overlay/scripts/init-claude.sh \
+            claude_code/rootfs/etc/s6-overlay/s6-rc.d/*/run \
+            claude_code/rootfs/etc/profile.d/claude.sh
+
+  hadolint:
+    name: Hadolint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: claude_code/Dockerfile
+          ignore: DL3018,DL3006

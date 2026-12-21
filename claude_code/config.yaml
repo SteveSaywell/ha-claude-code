@@ -1,0 +1,46 @@
+name: Claude Code
+version: "0.2.0"
+slug: claude_code
+description: Run Claude Code on your Home Assistant host and drive it from the Claude app (Remote Control)
+url: https://github.com/SteveSaywell/ha-claude-code
+image: ghcr.io/stevesaywell/{arch}-ha-claude-code
+arch:
+  - aarch64
+  - amd64
+init: false
+boot: manual
+startup: application
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:robot
+panel_title: Claude Code
+panel_admin: true
+hassio_api: true
+hassio_role: homeassistant
+homeassistant_api: true
+map:
+  - type: homeassistant_config
+    read_only: false
+  - type: share
+    read_only: false
+options:
+  session_name: "Home Assistant"
+  permission_mode: default
+  auto_update: true
+  builtin_instructions: true
+  git_user_name: "Claude Code (Home Assistant)"
+  git_user_email: "claude-code@homeassistant.local"
+  env_vars: []
+schema:
+  session_name: str
+  permission_mode: list(default|acceptEdits|plan)
+  auto_update: bool
+  builtin_instructions: bool
+  claude_md: str?
+  memory_dir: str?
+  extra_path: str?
+  git_user_name: str
+  git_user_email: str
+  env_vars:
+    - name: match(^[A-Za-z_][A-Za-z0-9_]*$)
+      value: password

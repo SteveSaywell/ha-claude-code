@@ -1,0 +1,6 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Web terminal on loopback only; nginx exposes it to the ingress proxy.
+exec ttyd -i lo -p 7681 -W \
+    -t titleFixed="Claude Code" -t disableLeaveAlert=true \
+    tmux -u new -A -s claude -c "$CLAUDE_WORKDIR" /usr/local/bin/claude-loop

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Runs `claude remote-control` in the HA config folder with restart/backoff; handles first login.
+while [ ! -r /run/claude/env ]; do echo "Waiting for setup..."; sleep 2; done
+# shellcheck disable=SC1091
+. /run/claude/env
+# These would disable Remote Control.
+unset CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_NONESSENTIAL_TRAFFIC
+WD=${CLAUDE_WORKDIR:-/homeassistant}
+cd "$WD" || { echo "$WD missing"; sleep 30; exit 1; }
+
+delay=5
+while true; do
+    if ! claude auth status >/dev/null 2>&1; then
+        clear
+        cat <<'BANNER'
+==============================================================
+ Claude Code is not logged in.
+
+ Press Enter to run `claude auth login`: open the URL it shows,
+ sign in with your claude.ai account and paste the code back.
+ (Type "s" + Enter for a shell instead; `exit` returns here.)
+==============================================================
+BANNER
+        read -r ans
+        if [ "$ans" = s ]; then bash -l; else claude auth login; fi
+        continue
+    fi
+
+    args=(remote-control --name "$RC_SESSION_NAME" --spawn same-dir)
+    [ "${RC_PERMISSION_MODE:-default}" != default ] && args+=(--permission-mode "$RC_PERMISSION_MODE")
+    echo "[$(date '+%F %T')] Starting: claude ${args[*]}  (cwd $WD)"
+    start=$(date +%s)
+    claude "${args[@]}"
+    rc=$?
+    ran=$(( $(date +%s) - start ))
+    if [ "$ran" -ge 300 ]; then delay=5; else delay=$(( delay * 2 )); [ "$delay" -gt 300 ] && delay=300; fi
+    echo "[$(date '+%F %T')] remote-control exited (rc=$rc) after ${ran}s."
+    echo "Restarting in ${delay}s. Type s + Enter for a shell (exit it to resume)."
+    if read -r -t "$delay" ans && [ "$ans" = s ]; then bash -l; delay=5; fi
+done

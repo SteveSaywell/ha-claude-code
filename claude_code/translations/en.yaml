@@ -1,0 +1,33 @@
+configuration:
+  session_name:
+    name: Session name
+    description: Name of the Remote Control session shown in the Claude app.
+  permission_mode:
+    name: Permission mode
+    description: >-
+      default asks before edits and commands; acceptEdits applies file edits without asking (commands still ask);
+      plan only plans. bypassPermissions is deliberately not offered.
+  auto_update:
+    name: Update Claude Code on start
+    description: Upgrade Claude Code (stable channel) each time the app starts.
+  builtin_instructions:
+    name: Built-in Home Assistant instructions
+    description: Import the app's short CLAUDE.md about working safely inside Home Assistant.
+  claude_md:
+    name: Extra CLAUDE.md
+    description: Optional path to your own instructions file to import, e.g. /config/claude/CLAUDE.md.
+  memory_dir:
+    name: Memory folder
+    description: Optional folder for Claude's project memory, e.g. /config/claude/memory, so it is visible and versioned.
+  extra_path:
+    name: Extra PATH
+    description: Optional folders (colon-separated) put in front of PATH, e.g. /config/claude/bin.
+  git_user_name:
+    name: Git author name
+    description: Author name for commits Claude makes.
+  git_user_email:
+    name: Git author email
+    description: Author email for commits Claude makes (use a noreply address).
+  env_vars:
+    name: Environment variables
+    description: Extra variables (name + secret value) exported to Claude's session, e.g. API tokens for your scripts.
