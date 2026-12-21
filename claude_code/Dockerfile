@@ -2,6 +2,7 @@
 # (global WebSocket, handy for scripts that talk to the HA websocket API).
 ARG BUILD_FROM=ghcr.io/home-assistant/base:3.24
 FROM ${BUILD_FROM}
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 ARG BUILD_ARCH
 ARG BUILD_VERSION
