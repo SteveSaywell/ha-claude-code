@@ -1,0 +1,36 @@
+#include <tunables/global>
+
+# Close to Docker's default profile, with fewer capabilities. Claude runs arbitrary shell commands, so file
+# access inside the container stays open; what it can reach is decided by the mounts in config.yaml.
+# The Supervisor renames the profile, so nothing in here may refer to it by name.
+profile claude_code flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  file,
+  network,
+  signal,
+  ptrace,
+
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  capability setfcap,
+  capability sys_chroot,
+
+  deny mount,
+  deny umount,
+  deny pivot_root,
+
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+  deny @{PROC}/kmem rwklx,
+  deny @{PROC}/mem rwklx,
+  deny @{PROC}/sys/kernel/** wklx,
+  deny /sys/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+}

@@ -6,18 +6,17 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 ARG BUILD_ARCH
 ARG BUILD_VERSION
-# Claude Code apk repo signing key (sha256 from code.claude.com/docs/en/setup).
+# Claude Code is NOT in this image (it's Anthropic's, not MIT): claude-install downloads it on the user's
+# machine from Anthropic's signed apk repo. This is that repo's signing key (sha256 from code.claude.com/docs/en/setup).
 ARG CLAUDE_KEY_SHA256=395759c1f7449ef4cdef305a42e820f3c766d6090d142634ebdb049f113168b6
 
 RUN apk add --no-cache \
         bash curl git tmux ttyd nginx sqlite jq ripgrep openssh-client \
-        nodejs nano ca-certificates tzdata \
+        nodejs nano ca-certificates tzdata libgcc libstdc++ \
     && curl -fsSL -o /etc/apk/keys/claude-code.rsa.pub \
         https://downloads.claude.ai/keys/claude-code.rsa.pub \
     && echo "${CLAUDE_KEY_SHA256}  /etc/apk/keys/claude-code.rsa.pub" | sha256sum -c - \
-    && echo "https://downloads.claude.ai/claude-code/apk/stable" >> /etc/apk/repositories \
-    && apk add --no-cache claude-code \
-    && claude --version
+    && echo "https://downloads.claude.ai/claude-code/apk/stable" >> /etc/apk/repositories
 
 ENV CLAUDE_CONFIG_DIR=/data/claude \
     HOME=/data/home \

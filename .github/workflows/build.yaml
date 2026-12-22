@@ -3,62 +3,86 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: ["claude_code/**", ".github/workflows/build.yaml"]
+    paths: ["claude_code/**", "tests/**", ".github/workflows/build.yaml"]
   pull_request:
-    paths: ["claude_code/**", ".github/workflows/build.yaml"]
+    paths: ["claude_code/**", "tests/**", ".github/workflows/build.yaml"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: build-${{ github.ref }}
 
 jobs:
-  build:
-    name: Build ${{ matrix.arch }}
+  test:
+    name: Build and test ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: claude_code
+          load: true
+          provenance: false
+          build-args: |
+            BUILD_ARCH=${{ matrix.arch }}
+            BUILD_VERSION=test
+          tags: ha-claude-code:test
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      - name: Smoke test
+        run: tests/smoke.sh ha-claude-code:test
 
-      - name: Read version
-        id: info
-        run: |
-          echo "version=$(yq -r .version claude_code/config.yaml)" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/${{ matrix.arch }}-ha-claude-code" >> "$GITHUB_OUTPUT"
-
-      - name: Decide whether to push
-        id: push
-        run: |
-          push=false
-          if [ "${{ github.event_name }}" != pull_request ] && [ "${{ github.ref }}" = refs/heads/main ]; then
-            if docker manifest inspect "${{ steps.info.outputs.image }}:${{ steps.info.outputs.version }}" >/dev/null 2>&1; then
-              echo "::notice::${{ steps.info.outputs.version }} already published; building without pushing (bump the version to release)"
-            else
-              push=true
-            fi
-          fi
-          echo "push=$push" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        if: steps.push.outputs.push == 'true'
+  # Runs only when both architectures pass. A published version is never overwritten.
+  publish:
+    name: Publish ${{ matrix.arch }}
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/build-push-action@v6
+      - name: Read version and check whether it's published
+        id: info
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(yq -r .version claude_code/config.yaml)
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$ARCH-ha-claude-code
+          push=true
+          if docker manifest inspect "$image:$version" >/dev/null 2>&1; then
+            echo "::notice::$image:$version is already published; bump the version to release"
+            push=false
+          fi
+          printf '%s\n' "version=$version" "image=$image" "push=$push" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+        if: steps.info.outputs.push == 'true'
+      - uses: docker/build-push-action@v7
+        if: steps.info.outputs.push == 'true'
         with:
           context: claude_code
-          push: ${{ steps.push.outputs.push == 'true' }}
+          push: true
           provenance: false
           build-args: |
             BUILD_ARCH=${{ matrix.arch }}
@@ -67,4 +91,20 @@ jobs:
             ${{ steps.info.outputs.image }}:${{ steps.info.outputs.version }}
             ${{ steps.info.outputs.image }}:latest
           cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+
+  release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag and release with the changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(yq -r .version claude_code/config.yaml)
+          if gh release view "v$version" >/dev/null 2>&1; then exit 0; fi
+          awk -v h="## $version" '$0 == h {p = 1; next} /^## / {p = 0} p' claude_code/CHANGELOG.md > notes.md
+          gh release create "v$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Registers Home Assistant's MCP server for Claude Code (user scope) unless it's already there.
+# The stored header keeps a literal ${HA_MCP_TOKEN}, so no token is written to disk.
+# shellcheck disable=SC1091
+. /dev/shm/claude/env
+timeout 60 claude mcp get homeassistant >/dev/null 2>&1 && exit 0
+# shellcheck disable=SC2016
+timeout 60 claude mcp add --scope user --transport http homeassistant \
+    http://supervisor/core/api/mcp \
+    --header 'Authorization: Bearer ${HA_MCP_TOKEN}' >/dev/null 2>&1
