@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs `claude remote-control` in the HA config folder with restart/backoff; handles first login.
-while [ ! -r /run/claude/env ]; do echo "Waiting for setup..."; sleep 2; done
+while [ ! -r /dev/shm/claude/env ]; do echo "Waiting for setup..."; sleep 2; done
 # shellcheck disable=SC1091
-. /run/claude/env
+. /dev/shm/claude/env
 # These would disable Remote Control.
 unset CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_NONESSENTIAL_TRAFFIC
 WD=${CLAUDE_WORKDIR:-/homeassistant}
@@ -10,6 +10,17 @@ cd "$WD" || { echo "$WD missing"; sleep 30; exit 1; }
 
 delay=5
 while true; do
+    if ! command -v claude >/dev/null; then
+        echo "Claude Code is not installed yet. Downloading it (about 170 MB)..."
+        if claude-install update; then
+            claude-register-mcp || echo "Could not register the homeassistant MCP server."
+        else
+            echo "Download failed. Retrying in 60s (needs internet access to downloads.claude.ai)."
+            sleep 60
+        fi
+        continue
+    fi
+
     if ! claude auth status >/dev/null 2>&1; then
         clear
         cat <<'BANNER'

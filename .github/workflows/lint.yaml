@@ -14,7 +14,7 @@ jobs:
     name: App config
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: frenck/action-addon-linter@v2
         with:
           path: ./claude_code
@@ -23,11 +23,12 @@ jobs:
     name: ShellCheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run shellcheck
         run: |
           shellcheck -x \
-            claude_code/rootfs/usr/local/bin/claude-loop \
+            claude_code/rootfs/usr/local/bin/* \
+            tests/smoke.sh \
             claude_code/rootfs/etc/s6-overlay/scripts/init-claude.sh \
             claude_code/rootfs/etc/s6-overlay/s6-rc.d/*/run \
             claude_code/rootfs/etc/profile.d/claude.sh
@@ -36,8 +37,8 @@ jobs:
     name: Hadolint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: actions/checkout@v7
+      - uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: claude_code/Dockerfile
           ignore: DL3018,DL3006

@@ -1,5 +1,5 @@
 name: Claude Code
-version: "0.2.1"
+version: "0.3.0"
 slug: claude_code
 description: Run Claude Code on your Home Assistant host and drive it from the Claude app (Remote Control)
 url: https://github.com/SteveSaywell/ha-claude-code
@@ -7,6 +7,8 @@ image: ghcr.io/stevesaywell/{arch}-ha-claude-code
 arch:
   - aarch64
   - amd64
+stage: experimental
+homeassistant: "2026.12.0"
 init: false
 boot: manual
 ingress: true
@@ -20,9 +22,12 @@ map:
     read_only: false
   - type: share
     read_only: false
+backup_exclude:
+  - "*/apk-cache/*"
 options:
   session_name: "Home Assistant"
   permission_mode: default
+  protect_secrets: true
   auto_update: true
   builtin_instructions: true
   git_user_name: "Claude Code (Home Assistant)"
@@ -31,6 +36,7 @@ options:
 schema:
   session_name: str
   permission_mode: list(default|acceptEdits|plan)
+  protect_secrets: bool
   auto_update: bool
   builtin_instructions: bool
   claude_md: str?

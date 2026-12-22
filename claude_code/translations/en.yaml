@@ -5,11 +5,16 @@ configuration:
   permission_mode:
     name: Permission mode
     description: >-
-      default asks before edits and commands; acceptEdits applies file edits without asking (commands still ask);
-      plan only plans. bypassPermissions is deliberately not offered.
+      default asks before edits and before commands that change things; acceptEdits also edits, moves and deletes
+      files in your config without asking; plan only plans. bypassPermissions is deliberately not offered.
+  protect_secrets:
+    name: Protect secrets
+    description: >-
+      Block Claude's file tools from secrets.yaml files and .storage. A strong guard rail, not a sandbox (see the
+      documentation).
   auto_update:
     name: Update Claude Code on start
-    description: Upgrade Claude Code (stable channel) each time the app starts.
+    description: Upgrade Claude Code (stable channel) each time the app starts. Off keeps the downloaded version.
   builtin_instructions:
     name: Built-in Home Assistant instructions
     description: Import the app's short CLAUDE.md about working safely inside Home Assistant.

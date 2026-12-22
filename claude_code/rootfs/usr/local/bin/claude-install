@@ -1,0 +1,17 @@
+#!/bin/bash
+# Installs Claude Code from Anthropic's signed apk repo (set up in the Dockerfile).
+#   claude-install update   newest stable version; falls back to the cached one when offline
+#   claude-install cached   the version already in the cache; downloads only if there is none
+# The container is recreated on every start, so packages are cached in /data/apk-cache.
+mkdir -p /data/apk-cache
+ln -sfn /data/apk-cache /etc/apk/cache
+
+if [ "${1:-update}" = cached ] && apk add --quiet --no-network claude-code 2>/dev/null; then
+    exit 0
+fi
+if timeout 60 apk update --quiet && timeout 900 apk add --quiet --upgrade claude-code; then
+    apk cache clean --quiet || true   # drop superseded versions
+    exit 0
+fi
+echo "claude-install: update failed, trying the cached version" >&2
+apk add --quiet --no-network claude-code

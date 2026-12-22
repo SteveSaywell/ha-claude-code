@@ -11,8 +11,11 @@ remotely from the Claude app.
 - Check the configuration before any restart or reload:
   `curl -s -X POST -H "Authorization: Bearer $SUPERVISOR_TOKEN" http://supervisor/core/check`
   (an empty JSON result with `"result": "ok"` means valid).
-- Never read or edit `/config/.storage/` or `secrets.yaml` unless the user explicitly asks; prefer the UI or
-  the API for UI-managed config.
+- Never read or edit `/config/.storage/` or any `secrets.yaml` unless the user explicitly asks; prefer the UI or
+  the API for UI-managed config. The app may also block them with deny rules: don't work around a block with
+  another command, tell the user about the `protect_secrets` option instead.
+- Your token is a Home Assistant administrator, so actions and the websocket API can also stop or change other
+  apps, make backups and reboot the host. Ask before doing any of that.
 - Prefer small, reviewable YAML edits. Show the diff, and ask before restarting Home Assistant, reloading
   integrations or controlling devices that affect people (locks, alarms, heating, garage doors).
 - If `/config` is a git repo, commit only when asked.

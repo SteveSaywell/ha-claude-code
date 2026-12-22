@@ -1,16 +1,17 @@
 #!/usr/bin/with-contenv bashio
 # shellcheck shell=bash
-# One-shot setup: dirs, Claude Code update, settings, CLAUDE.md, memory, git, env file, MCP.
+# One-shot setup: dirs, Claude Code install/update, settings, CLAUDE.md, memory, git, env file, MCP.
 
 export CLAUDE_CONFIG_DIR=/data/claude
 export HOME=/data/home
 CONF=$CLAUDE_CONFIG_DIR
-ENVFILE=/run/claude/env
+# /dev/shm is always a tmpfs in Supervisor containers (/run is not).
+ENVFILE=/dev/shm/claude/env
 OPTIONS=/data/options.json
 BUILTIN_MD=/usr/share/ha-claude-code/instructions.md
 
-mkdir -p "$CONF" "$HOME" /run/claude
-chmod 700 "$CONF" /run/claude
+mkdir -p "$CONF" "$HOME" /dev/shm/claude
+chmod 700 "$CONF" /dev/shm/claude
 
 # --- Working folder: HA config is mounted at $CLAUDE_WORKDIR (/homeassistant). Its name is the
 # Remote Control environment name. /config is a symlink to it so the usual paths work. ---
@@ -20,26 +21,35 @@ if [ "$WD" != /config ]; then
     else bashio::log.warning "/config exists and is not a symlink; leaving it"; fi
 fi
 
-# --- Claude Code update (apk installs don't self-update) ---
-if bashio::config.true 'auto_update'; then
-    bashio::log.info "Checking for Claude Code updates..."
-    if apk update >/dev/null 2>&1 && apk upgrade --no-cache claude-code >/dev/null 2>&1; then
-        :
-    else
-        bashio::log.warning "apk upgrade claude-code failed; keeping the installed version"
-    fi
+# --- Claude Code itself: not in the image; installed from Anthropic's signed apk repo and cached in /data ---
+if bashio::config.true 'auto_update'; then mode=update; else mode=cached; fi
+if ! command -v claude >/dev/null && [ ! -d /data/apk-cache ]; then
+    bashio::log.info "First start: downloading Claude Code (about 170 MB)..."
+else
+    bashio::log.info "Installing Claude Code ($mode)..."
 fi
-bashio::log.info "$(claude --version 2>&1 | head -1)"
+if /usr/local/bin/claude-install "$mode"; then
+    bashio::log.info "$(claude --version 2>&1 | head -1)"
+else
+    bashio::log.warning "Claude Code could not be installed (no internet?); the terminal keeps retrying"
+fi
 
-# --- settings.json: merge the permission mode (bypassPermissions is never set) ---
+# --- settings.json: merge the permission mode (bypassPermissions is never set) and the secrets deny rules.
+# Other settings and rules are kept. ---
 PERM=$(bashio::config 'permission_mode')
 SETTINGS=$CONF/settings.json
 [ -s "$SETTINGS" ] || echo '{}' > "$SETTINGS"
 tmp=$(mktemp)
-if jq --arg m "$PERM" '
-      if $m == "default"
-      then (.permissions //= {}) | del(.permissions.defaultMode)
-      else .permissions.defaultMode = $m end' "$SETTINGS" > "$tmp"; then
+PROTECT=false
+bashio::config.true 'protect_secrets' && PROTECT=true
+if jq --arg m "$PERM" --arg wd "/$WD" --argjson protect "$PROTECT" '
+      [ ("Read", "Edit") as $tool | ("**/secrets.yaml", ".storage/**") as $path
+        | "\($tool)(\($wd)/\($path))" ] as $managed
+      | (.permissions //= {})
+      | (if $m == "default" then del(.permissions.defaultMode) else .permissions.defaultMode = $m end)
+      | .permissions.deny = ((.permissions.deny // []) - $managed + (if $protect then $managed else [] end))
+      | (if .permissions.deny == [] then del(.permissions.deny) else . end)
+    ' "$SETTINGS" > "$tmp"; then
     mv "$tmp" "$SETTINGS"
 else
     rm -f "$tmp"
@@ -63,21 +73,27 @@ rest=""
     if [ ${#imports[@]} -gt 0 ]; then
         printf '%s\n' "$BEGIN" "${imports[@]}" "$END"
     fi
-    [ -n "$rest" ] && printf '%s\n' "$rest"
-} > "$MD.new" && mv "$MD.new" "$MD"
+    if [ -n "$rest" ]; then printf '%s\n' "$rest"; fi
+} > "$MD.new"
+mv "$MD.new" "$MD"
 
 # --- Optional shared memory folder for this project ---
+# Claude's project folder = cwd with non-alphanumerics replaced by "-".
+PROJ=$CONF/projects/$(printf '%s' "$WD" | sed 's/[^A-Za-z0-9]/-/g')
 if bashio::config.has_value 'memory_dir'; then
     MEM=$(bashio::config 'memory_dir')
-    # Claude's project folder = cwd with non-alphanumerics replaced by "-".
-    PROJ=$CONF/projects/$(printf '%s' "$WD" | sed 's/[^A-Za-z0-9]/-/g')
     mkdir -p "$PROJ" "$MEM"
+    # An empty folder Claude made itself can go; one with content is never replaced.
+    if [ ! -L "$PROJ/memory" ]; then rmdir "$PROJ/memory" 2>/dev/null || true; fi
     if [ -L "$PROJ/memory" ] || [ ! -e "$PROJ/memory" ]; then
         ln -sfn "$MEM" "$PROJ/memory"
         bashio::log.info "Project memory -> $MEM"
     else
         bashio::log.warning "$PROJ/memory is a real folder; not replacing it with a link to $MEM"
     fi
+elif [ -L "$PROJ/memory" ]; then
+    rm "$PROJ/memory"
+    bashio::log.info "memory_dir is empty: unlinked the project memory (the folder itself is kept)"
 fi
 
 # --- git ---
@@ -94,12 +110,21 @@ if bashio::config.has_value 'extra_path'; then
 fi
 
 # --- Health checks (HTTP status only, never a token) ---
-probe() { curl -s -o /dev/null -m 10 -w '%{http_code}' -H "Authorization: Bearer ${SUPERVISOR_TOKEN:-}" "$1" || echo ERR; }
-bashio::log.info "Home Assistant API: $(probe http://supervisor/core/api/)"
+probe() {
+    local code
+    code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -H "Authorization: Bearer ${SUPERVISOR_TOKEN:-}" "$1") || code=unreachable
+    echo "$code"
+}
+api=$(probe http://supervisor/core/api/)
+case $api in
+    200) bashio::log.info "Home Assistant API: 200" ;;
+    *) bashio::log.warning "Home Assistant API: $api (is Home Assistant still starting?)" ;;
+esac
 mcp=$(probe http://supervisor/core/api/mcp)
 case $mcp in
     404) bashio::log.warning "MCP endpoint not found (404): add the 'Model Context Protocol Server' integration in Home Assistant to give Claude HA tools" ;;
     401|403) bashio::log.warning "MCP endpoint refused the app's token ($mcp)" ;;
+    unreachable|5*) bashio::log.warning "MCP endpoint: $mcp (is Home Assistant still starting?)" ;;
     *) bashio::log.info "MCP endpoint: $mcp" ;;
 esac
 
@@ -119,31 +144,24 @@ umask 077
     printf 'export HA_MCP_TOKEN=%q\n' "${SUPERVISOR_TOKEN:-}"
     printf 'export RC_SESSION_NAME=%q\n' "$(bashio::config 'session_name')"
     printf 'export RC_PERMISSION_MODE=%q\n' "$PERM"
-    while IFS=$'\t' read -r name value; do
+    # base64 keeps backslashes, tabs and newlines in values intact.
+    while read -r name value; do
         [ -n "$name" ] || continue
+        value=$(printf '%s' "$value" | base64 -d)
         if [[ $name =~ $PROTECTED ]]; then
             bashio::log.warning "env_vars: $name is reserved; skipped" >&2
             continue
         fi
         printf 'export %s=%q\n' "$name" "$value"
-    done < <(jq -r '(.env_vars // [])[] | [.name, .value] | @tsv' "$OPTIONS")
+    done < <(jq -r '(.env_vars // [])[] | "\(.name) \(.value | tostring | @base64)"' "$OPTIONS")
 } > "$ENVFILE"
 umask 022
 n=$(jq '(.env_vars // []) | length' "$OPTIONS")
-[ "$n" -gt 0 ] && bashio::log.info "Exported $n extra environment variable(s)"
+if [ "$n" -gt 0 ]; then bashio::log.info "Read $n extra environment variable(s)"; fi
 
-# --- Register the HA MCP server once (the header keeps a literal ${HA_MCP_TOKEN}) ---
-# shellcheck disable=SC1090
-. "$ENVFILE"
-if ! timeout 60 claude mcp get homeassistant >/dev/null 2>&1; then
-    # shellcheck disable=SC2016
-    if timeout 60 claude mcp add --scope user --transport http homeassistant \
-        http://supervisor/core/api/mcp \
-        --header 'Authorization: Bearer ${HA_MCP_TOKEN}' >/dev/null 2>&1; then
-        bashio::log.info "Registered MCP server 'homeassistant' (user scope)"
-    else
-        bashio::log.warning "Could not register the homeassistant MCP server"
-    fi
+# --- Register the HA MCP server once ---
+if command -v claude >/dev/null && ! /usr/local/bin/claude-register-mcp; then
+    bashio::log.warning "Could not register the homeassistant MCP server"
 fi
 
 bashio::log.info "Setup done. Open the Web UI to log in or answer first-run prompts."
